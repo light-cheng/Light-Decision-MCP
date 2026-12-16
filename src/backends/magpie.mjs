@@ -19,12 +19,40 @@ const LOCAL_MODEL_PREFIXES = ["ollama/", "mlx-serve/", "omlx/", "local/"];
 const KNOWN_DECISION_PATTERNS = [
   /gemini-decision/i,
   /gpt-6-luna/i,
+  /gpt-5\.6-luna/i,
   /\bjev\b/i,
   /\bclef\b/i,
   /decision-model/i,
   /opendecider/i,
   /pplx-decider/i,
+  /^group\/.*decision/i,
 ];
+
+const AUTO_MODEL_PRIORITY = [
+  /gemini-decision-2/i,
+  /gemini-decision-1/i,
+  /gemini-decision/i,
+  /gpt-6-luna/i,
+  /\bjev\b/i,
+  /^group\/.*decision/i,
+  /pplx-decider/i,
+  /\bclef\b/i,
+  /opendecider/i,
+];
+
+/**
+ * Pick the best available decision model when `defaultModel === "auto"`.
+ * @param {Array<{ id: string }>} models
+ * @returns {string | null}
+ */
+export function pickBestDecisionModel(models) {
+  if (!Array.isArray(models) || models.length === 0) return null;
+  for (const re of AUTO_MODEL_PRIORITY) {
+    const hit = models.find((m) => m && typeof m.id === "string" && re.test(m.id));
+    if (hit) return hit.id;
+  }
+  return models[0]?.id || null;
+}
 
 /**
  * Resolve Magpie gateway base URL dynamically.
@@ -142,6 +170,7 @@ export function createMagpieBackend(cfg, runtime = {}) {
   const defaultModel = cfg.defaultModel || "google/gemini-decision-1";
   const env = runtime.env || process.env;
   const fetchImpl = runtime.fetchImpl || globalThis.fetch;
+  let cachedAuto = { model: null, expiresAt: 0 };
 
   function getBaseUrl() {
     return resolveMagpieBaseUrl({
@@ -162,6 +191,33 @@ export function createMagpieBackend(cfg, runtime = {}) {
       : undefined;
     if (token) headers.Authorization = `Bearer ${token}`;
     return headers;
+  }
+
+  async function resolveAutoModel(timeoutMs = 3_000, callerSignal) {
+    const now = Date.now();
+    if (cachedAuto.model && now < cachedAuto.expiresAt) {
+      return cachedAuto.model;
+    }
+    try {
+      const { data } = await fetchJson({
+        url: `${getBaseUrl()}/v1/models`,
+        method: "GET",
+        headers: getHeaders(),
+        timeoutMs: Math.min(timeoutMs, 3_000),
+        callerSignal,
+        fetchImpl,
+        backendId: id,
+        isGateway: true,
+      });
+      const picked = pickBestDecisionModel(extractDecisionModels(data));
+      if (picked) {
+        cachedAuto = { model: picked, expiresAt: now + 30_000 };
+        return picked;
+      }
+    } catch {
+      // Fall back to canonical default below
+    }
+    return "google/gemini-decision-1";
   }
 
   return {
@@ -195,24 +251,28 @@ export function createMagpieBackend(cfg, runtime = {}) {
           isGateway: true,
         });
         const models = extractDecisionModels(data);
-        let hasDefault = models.some((m) => m.id === defaultModel);
+        const isAuto = defaultModel === "auto";
+        const effectiveDefault = isAuto
+          ? pickBestDecisionModel(models) || "google/gemini-decision-1"
+          : defaultModel;
+        let hasDefault = models.some((m) => m.id === effectiveDefault);
 
         // Magpie omits decision-only models (e.g. google/gemini-decision-1) from the
-        // default chat `/v1/models` list. Verify defaultModel with a zero-cost local
+        // default chat `/v1/models` list. Verify effectiveDefault with a zero-cost local
         // validation probe against POST /v1/decisions (validated inside Magpie before
         // any upstream API call: 400 missing "input"/"questions" => model is registered).
-        if (!hasDefault && defaultModel) {
+        if (!hasDefault && effectiveDefault) {
           try {
             await fetchJson({
               url: `${baseUrl}/v1/decisions`,
               method: "POST",
               headers: getHeaders(),
-              body: { model: defaultModel },
+              body: { model: effectiveDefault },
               timeoutMs: Math.min(timeoutMs, 2_500),
               callerSignal,
               fetchImpl,
               backendId: id,
-              model: defaultModel,
+              model: effectiveDefault,
               isGateway: true,
             });
             hasDefault = true;
@@ -228,11 +288,11 @@ export function createMagpieBackend(cfg, runtime = {}) {
           }
         }
 
-        const modelIds = hasDefault && !models.some((m) => m.id === defaultModel)
-          ? [defaultModel, ...models.map((m) => m.id)]
+        const modelIds = hasDefault && !models.some((m) => m.id === effectiveDefault)
+          ? [effectiveDefault, ...models.map((m) => m.id)]
           : models.map((m) => m.id);
         const ready = hasDefault || modelIds.length > 0;
-        const anyImages = models.some((m) => m.supports_images) || magpieModelSupportsImages(defaultModel);
+        const anyImages = models.some((m) => m.supports_images) || magpieModelSupportsImages(effectiveDefault);
         return {
           id,
           type: "magpie",
@@ -240,8 +300,9 @@ export function createMagpieBackend(cfg, runtime = {}) {
           ready,
           gateway_url: baseUrl,
           default_model: defaultModel,
+          ...(isAuto ? { resolved_model: effectiveDefault } : {}),
           default_model_available: hasDefault,
-          data_destination: deriveMagpieDestination(defaultModel),
+          data_destination: deriveMagpieDestination(effectiveDefault),
           capabilities: {
             images: anyImages,
             web_grounding: false,
@@ -249,7 +310,7 @@ export function createMagpieBackend(cfg, runtime = {}) {
           available_models: modelIds,
           ...(!hasDefault
             ? {
-                setup_hint: magpieSetupHint(defaultModel),
+                setup_hint: magpieSetupHint(effectiveDefault),
               }
             : {}),
         };
@@ -275,7 +336,11 @@ export function createMagpieBackend(cfg, runtime = {}) {
     },
 
     async decide(req) {
-      const model = req.model || defaultModel;
+      const requestedModel = req.model || defaultModel;
+      const model =
+        requestedModel === "auto"
+          ? await resolveAutoModel(req.timeoutMs, req.callerSignal)
+          : requestedModel;
       const baseUrl = getBaseUrl();
       const hasImages = Array.isArray(req.images) && req.images.length > 0;
 

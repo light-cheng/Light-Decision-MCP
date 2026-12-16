@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Light Decision MCP — Admin</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="shell">
-    <header class="topbar">
+    <header class="topbar" id="topbar">
       <div class="brand">
-        <img class="logo" src="/icon.png" alt="Light Decision MCP" width="38" height="38">
+        <img class="logo" src="./icon.png" alt="Light Decision MCP" width="36" height="36">
         <div>
           <div class="title-row">
             <h1>Light Decision MCP</h1>
@@ -20,19 +20,22 @@
           <p class="sub" data-t="subtitle">独立本地后台管理 · 仅绑定 127.0.0.1 · 改完自动热加载</p>
         </div>
       </div>
-      <div class="top-actions">
+      <div class="top-actions" id="topActions">
         <button type="button" class="btn ghost small" id="langBtn">EN</button>
         <button type="button" class="btn small" id="refreshBtn" data-t="refresh">刷新状态</button>
       </div>
     </header>
 
-    <nav class="tabs" role="tablist" id="navTabs">
-      <button type="button" role="tab" data-tab="overview" aria-selected="true" data-t="tabOverview">总览与后端</button>
-      <button type="button" role="tab" data-tab="routing" aria-selected="false" data-t="tabRouting">路由与自定义网关</button>
-      <button type="button" role="tab" data-tab="keys" aria-selected="false" data-t="tabKeys">密钥管理</button>
-      <button type="button" role="tab" data-tab="playground" aria-selected="false" data-t="tabPlayground">在线试跑</button>
-      <button type="button" role="tab" data-tab="clients" aria-selected="false" data-t="tabClients">硬件推荐与接入</button>
-    </nav>
+    <div class="nav-row">
+      <nav class="tabs" role="tablist" id="navTabs">
+        <button type="button" role="tab" data-tab="overview" aria-selected="true" data-t="tabOverview">总览与后端</button>
+        <button type="button" role="tab" data-tab="routing" aria-selected="false" data-t="tabRouting">路由与自定义网关</button>
+        <button type="button" role="tab" data-tab="keys" aria-selected="false" data-t="tabKeys">密钥管理</button>
+        <button type="button" role="tab" data-tab="playground" aria-selected="false" data-t="tabPlayground">在线试跑</button>
+        <button type="button" role="tab" data-tab="clients" aria-selected="false" data-t="tabClients">硬件推荐与接入</button>
+      </nav>
+      <div class="embed-actions" id="embedActions"></div>
+    </div>
 
     <div class="toast" id="toast" hidden></div>
 
@@ -67,10 +70,17 @@
             <span class="label" data-t="defaultBackendLabel">主力后端 (defaultBackend)</span>
             <select id="defaultBackendSelect"></select>
           </label>
-          <label class="field">
+          <div class="field">
             <span class="label" data-t="defaultModelLabel">默认模型 (defaultModel)</span>
-            <input type="text" id="defaultModelInput" placeholder="google/gemini-decision-1" spellcheck="false">
-          </label>
+            <div class="model-picker">
+              <div class="model-picker-row">
+                <select id="probedModelSelect" aria-label="Probed models"></select>
+                <button type="button" class="btn probe-btn" id="probeModelsBtn" data-t="probeModelsBtn">实时探测</button>
+              </div>
+              <input type="text" id="defaultModelInput" class="mono-input" placeholder="auto / google/gemini-decision-1" spellcheck="false" hidden>
+            </div>
+            <span class="hint" id="probeModelsHint"></span>
+          </div>
         </div>
 
         <div class="grid2 mt">
@@ -93,35 +103,38 @@
           <span data-t="fallbackUnconfText">云端未配置 Key / 模型缺失时，也自动降级到本地模型</span>
         </label>
 
-        <div class="grid3 mt">
-          <label class="field">
-            <span class="label" data-t="timeoutLabel">单后端超时 (ms)</span>
-            <input type="number" id="timeoutMsInput" min="1000" max="55000" step="1000">
-          </label>
-          <label class="field">
-            <span class="label" data-t="primaryTimeoutLabel">主力超时 (ms)</span>
-            <input type="number" id="primaryTimeoutMsInput" min="1000" max="50000" step="1000">
-          </label>
-          <label class="field">
-            <span class="label" data-t="fallbackTimeoutLabel">本地降级超时 (ms)</span>
-            <input type="number" id="fallbackTimeoutMsInput" min="1000" max="30000" step="1000">
-          </label>
-        </div>
+        <details class="advanced-box mt">
+          <summary data-t="advancedSettingsTitle">高级参数：超时、熔断与网关覆盖</summary>
+          <div class="grid3 mt">
+            <label class="field">
+              <span class="label" data-t="timeoutLabel">单后端超时 (ms)</span>
+              <input type="number" id="timeoutMsInput" min="1000" max="55000" step="1000">
+            </label>
+            <label class="field">
+              <span class="label" data-t="primaryTimeoutLabel">主力超时 (ms)</span>
+              <input type="number" id="primaryTimeoutMsInput" min="1000" max="50000" step="1000">
+            </label>
+            <label class="field">
+              <span class="label" data-t="fallbackTimeoutLabel">本地降级超时 (ms)</span>
+              <input type="number" id="fallbackTimeoutMsInput" min="1000" max="30000" step="1000">
+            </label>
+          </div>
 
-        <div class="grid3 mt">
-          <label class="field">
-            <span class="label" data-t="cbFailLabel">熔断失败阈值</span>
-            <input type="number" id="cbThresholdInput" min="1" max="10">
-          </label>
-          <label class="field">
-            <span class="label" data-t="cbCooldownLabel">熔断冷却 (ms)</span>
-            <input type="number" id="cbCooldownInput" min="1000" max="300000" step="1000">
-          </label>
-          <label class="field">
-            <span class="label" data-t="gatewayOverrideLabel">Magpie 网关覆盖 (可选)</span>
-            <input type="text" id="gatewayUrlInput" placeholder="http://127.0.0.1:3425" spellcheck="false">
-          </label>
-        </div>
+          <div class="grid3 mt">
+            <label class="field">
+              <span class="label" data-t="cbFailLabel">熔断失败阈值</span>
+              <input type="number" id="cbThresholdInput" min="1" max="10">
+            </label>
+            <label class="field">
+              <span class="label" data-t="cbCooldownLabel">熔断冷却 (ms)</span>
+              <input type="number" id="cbCooldownInput" min="1000" max="300000" step="1000">
+            </label>
+            <label class="field">
+              <span class="label" data-t="gatewayOverrideLabel">Magpie 网关覆盖 (可选)</span>
+              <input type="text" id="gatewayUrlInput" placeholder="http://127.0.0.1:3425" spellcheck="false">
+            </label>
+          </div>
+        </details>
       </div>
 
       <div class="card">

@@ -82,6 +82,8 @@ describe("standalone local Web Admin UI (light-decision-mcp ui)", () => {
     assert.ok(html.includes("presetPicker"));
     assert.ok(html.includes('data-preset="openrouter"'));
     assert.ok(html.includes('data-client="cc-switch"'));
+    assert.ok(html.includes('id="probeModelsBtn"'));
+    assert.ok(html.includes('id="probedModelSelect"'));
 
     for (const asset of ["/style.css", "/app.js", "/icon.png"]) {
       const r = await fetch(`${baseUrl}${asset}`);
@@ -196,5 +198,13 @@ describe("standalone local Web Admin UI (light-decision-mcp ui)", () => {
     assert.equal(testJson.result.backend, "local-opendecider");
     assert.equal(testJson.result.answer, "yes");
     assert.equal(testJson.result.probability_yes, 0.93);
+
+    // 5. Live model probe endpoint returns detected local model
+    const modelsRes = await fetch(`${baseUrl}/api/models`);
+    assert.equal(modelsRes.status, 200);
+    const modelsJson = await modelsRes.json();
+    assert.ok(Array.isArray(modelsJson.models));
+    assert.ok(modelsJson.models.some((m) => m.backend === "local-opendecider" && m.model === "local-test-mlx"));
+    assert.ok(typeof modelsJson.probed_at === "string");
   });
 });

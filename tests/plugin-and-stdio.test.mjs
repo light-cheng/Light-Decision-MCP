@@ -19,11 +19,15 @@ describe("Magpie plugin host contract", () => {
     assert.ok(pkg.magpie.options && typeof pkg.magpie.options === "object");
     assert.equal(pkg.magpie.page.file, "page/index.html");
     assert.equal(pkg.magpie.page.icon, "page/icon.png");
+    assert.equal(pkg.magpie.page.service.port, 4396);
+    assert.equal(pkg.magpie.page.service.option, "servicePort");
 
     // Verify sandboxed Magpie page assets (must load _magpie/bridge.js, zero inline script)
     const pageHtml = fs.readFileSync(path.join(REPO_ROOT, "page", "index.html"), "utf8");
     assert.ok(pageHtml.includes('<script src="_magpie/bridge.js"></script>'));
+    assert.ok(pageHtml.includes('<script src="boot.js" defer></script>'));
     assert.ok(!/<script(?:\s[^>]*)?>\s*[^<\s]/i.test(pageHtml), "page/index.html must not contain inline JS");
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, "page", "boot.js")));
     assert.ok(fs.existsSync(path.join(REPO_ROOT, "page", "icon.png")));
 
     // Only default export { id, server }; no stray top-level exported functions
@@ -38,7 +42,7 @@ describe("Magpie plugin host contract", () => {
         directory: "/nonexistent-magpie-dir-for-test",
         client: { app: { log: (entry) => logs.push(entry) } },
       },
-      { routingMode: "local_only", timeoutMs: 5000 },
+      { routingMode: "local_only", timeoutMs: 5000, disablePageService: true },
     );
 
     // Must NOT declare auth or config provider hooks

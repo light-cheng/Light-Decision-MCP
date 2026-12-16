@@ -46,27 +46,44 @@ const DEFAULT_KEY_NAMES = [
 
 const MAX_BODY_BYTES = 256 * 1024;
 
-function isLoopbackHostHeader(hostHeader) {
+function isLoopbackHostHeader(hostHeader, allowMagpieFrame = false) {
   if (!hostHeader || typeof hostHeader !== "string") return false;
   const host = hostHeader.trim().toLowerCase();
-  return (
+  if (
     host === "127.0.0.1" ||
     host === "localhost" ||
     host.startsWith("127.0.0.1:") ||
     host.startsWith("localhost:") ||
     host === "[::1]" ||
     host.startsWith("[::1]:")
-  );
+  ) {
+    return true;
+  }
+  if (allowMagpieFrame && (host === "wails.localhost" || host.startsWith("wails.localhost:"))) {
+    return true;
+  }
+  return false;
 }
 
-function isAllowedOrigin(originHeader) {
+function isAllowedOrigin(originHeader, allowMagpieFrame = false) {
   if (!originHeader) return true;
+  if (allowMagpieFrame && originHeader === "null") return true;
   try {
     const u = new URL(originHeader);
-    return (
+    if (
       (u.protocol === "http:" || u.protocol === "https:") &&
       (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "::1")
-    );
+    ) {
+      return true;
+    }
+    if (
+      allowMagpieFrame &&
+      (u.protocol === "wails:" || u.protocol === "http:" || u.protocol === "https:") &&
+      u.hostname === "wails.localhost"
+    ) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -82,15 +99,21 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
-function sendFile(res, filePath, contentType) {
+function sendFile(res, filePath, contentType, allowMagpieFrame = false) {
   try {
     const data = fs.readFileSync(filePath);
+    const frameAncestors = allowMagpieFrame
+      ? "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://wails.localhost:* wails://wails.localhost:* wails://*"
+      : "frame-ancestors 'none'";
+    const connectSrc = allowMagpieFrame
+      ? "connect-src 'self' http://127.0.0.1:* http://localhost:* http://wails.localhost:* wails://wails.localhost:*"
+      : "connect-src 'self'";
     res.writeHead(200, {
       "Content-Type": contentType,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy":
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+        `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; ${connectSrc}; ${frameAncestors}`,
     });
     res.end(data);
   } catch {
@@ -328,28 +351,42 @@ export function createAdminServer(opts = {}) {
     const method = (req.method || "GET").toUpperCase();
 
     // Static UI assets
+    const allowFrame = opts.allowMagpieFrame === true;
     if (method === "GET" && (pathname === "/" || pathname === "/index.html")) {
-      return sendFile(res, path.join(UI_DIR, "index.html"), "text/html; charset=utf-8");
+      return sendFile(res, path.join(UI_DIR, "index.html"), "text/html; charset=utf-8", allowFrame);
     }
     if (method === "GET" && pathname === "/style.css") {
-      return sendFile(res, path.join(UI_DIR, "style.css"), "text/css; charset=utf-8");
+      return sendFile(res, path.join(UI_DIR, "style.css"), "text/css; charset=utf-8", allowFrame);
     }
     if (method === "GET" && pathname === "/app.js") {
-      return sendFile(res, path.join(UI_DIR, "app.js"), "application/javascript; charset=utf-8");
+      return sendFile(res, path.join(UI_DIR, "app.js"), "application/javascript; charset=utf-8", allowFrame);
     }
     if (method === "GET" && pathname === "/icon.png") {
       const pageIcon = path.join(REPO_ROOT, "page", "icon.png");
       const assetIcon = path.join(REPO_ROOT, "assets", "icon.png");
-      return sendFile(res, fs.existsSync(pageIcon) ? pageIcon : assetIcon, "image/png");
+      return sendFile(res, fs.existsSync(pageIcon) ? pageIcon : assetIcon, "image/png", allowFrame);
     }
 
     // All /api/* routes enforce loopback Host + Origin check
     if (pathname.startsWith("/api/")) {
-      if (!isLoopbackHostHeader(req.headers.host)) {
+      if (!isLoopbackHostHeader(req.headers.host, allowFrame)) {
         return sendJson(res, 403, { error: "Forbidden host header" });
       }
-      if (!isAllowedOrigin(req.headers.origin)) {
+      if (!isAllowedOrigin(req.headers.origin, allowFrame)) {
         return sendJson(res, 403, { error: "Forbidden cross-origin request" });
+      }
+      if (allowFrame && req.headers.origin) {
+        // Sandboxed Magpie iframe (opaque Origin: null) and Wails webview treat
+        // loopback fetches as cross-origin; echo the already-validated origin.
+        res.setHeader("Access-Control-Allow-Origin", String(req.headers.origin));
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+      }
+      if (method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
       }
       if (method !== "GET" && method !== "HEAD") {
         const provided = String(req.headers["x-csrf-token"] || "");
@@ -397,6 +434,37 @@ export function createAdminServer(opts = {}) {
           const { tools } = buildTools();
           const st = await tools.status.execute({});
           return sendJson(res, 200, st);
+        }
+
+        if (method === "GET" && pathname === "/api/models") {
+          secretResolver.clearCache();
+          const { tools } = buildTools();
+          const st = await tools.status.execute({});
+          /** @type {Array<{ backend: string, type: string, model: string, ready: boolean, images: boolean, data_destination: string }>} */
+          const models = [];
+          const seen = new Set();
+          for (const b of st.backends || []) {
+            for (const m of b.available_models || []) {
+              const key = `${b.id}::${m}`;
+              if (!m || seen.has(key)) continue;
+              seen.add(key);
+              models.push({
+                backend: b.id,
+                type: b.type,
+                model: m,
+                ready: Boolean(b.ready),
+                images: Boolean(b.capabilities?.images),
+                data_destination: b.data_destination || "third-party",
+              });
+            }
+          }
+          return sendJson(res, 200, {
+            probed_at: new Date().toISOString(),
+            default_backend: st.default_backend,
+            default_model: st.default_model,
+            models,
+            backends: st.backends || [],
+          });
         }
 
         if (method === "GET" && pathname === "/api/environment") {

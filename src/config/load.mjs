@@ -217,16 +217,31 @@ export function loadConfig(opts = {}) {
       useKeychain: process.platform === "darwin" && opts.env === undefined,
     });
 
-  const liveMagpie =
+  const liveMagpieInfo =
     opts.useLiveMagpieOptions && opts.magpieDir
-      ? readLiveMagpiePluginOptions(opts.magpieDir).options
-      : null;
+      ? readLiveMagpiePluginOptions(opts.magpieDir)
+      : { options: null, pluginsJsonPath: null };
+
+  // When both config.json and Magpie plugins.json exist on disk, let a newer
+  // config.json (e.g. saved via the embedded or standalone Admin UI) take
+  // precedence over stale plugins.json defaults.
+  let configNewerThanPlugins = false;
+  if (liveMagpieInfo.pluginsJsonPath) {
+    try {
+      const cfgMtime = fs.statSync(configPath).mtimeMs;
+      const plgMtime = fs.statSync(liveMagpieInfo.pluginsJsonPath).mtimeMs;
+      if (cfgMtime > plgMtime) configNewerThanPlugins = true;
+    } catch {
+      // Ignore missing files
+    }
+  }
 
   // Live plugins.json overrides initial startup snapshot when present
-  const pluginOptions = {
+  const rawPluginOptions = {
     ...(opts.pluginOptions && typeof opts.pluginOptions === "object" ? opts.pluginOptions : {}),
-    ...(liveMagpie || {}),
+    ...(liveMagpieInfo.options || {}),
   };
+  const pluginOptions = configNewerThanPlugins ? {} : rawPluginOptions;
 
   const fileConfig = readJsonSafe(configPath) || {};
   /** @type {string[]} */

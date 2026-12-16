@@ -21,12 +21,20 @@
       modeHint_local_only: "仅调用本机 on-device 模型，自动锁死数据不出本机。",
       defaultBackendLabel: "主力后端 (defaultBackend)",
       defaultModelLabel: "默认模型 (defaultModel)",
+      probeModelsBtn: "实时探测",
+      probingModels: "探测中…",
+      probeAutoOpt: "auto（自动选择当前最新可用决策模型）",
+      probeCustomOpt: "自定义模型 ID（下方手填）…",
+      probeImgTag: "支持图片",
+      probeFoundFmt: (n) => `已实时探测到 ${n} 个可用模型，可直接下拉选择`,
+      probeNone: "暂未探测到可用模型，请检查网关/密钥或手动输入",
       fallbackBackendLabel: "本地 Fallback 后端",
       maxDestLabel: "最大数据边界",
       destDevice: "仅本机",
       destLan: "私网",
       destCloud: "允许云端",
       fallbackUnconfText: "云端未配置 Key / 模型缺失时，也自动降级到本地模型",
+      advancedSettingsTitle: "高级参数：超时、熔断与网关覆盖",
       timeoutLabel: "单后端超时 (ms)",
       primaryTimeoutLabel: "主力超时 (ms)",
       fallbackTimeoutLabel: "本地降级超时 (ms)",
@@ -39,6 +47,7 @@
         "主力推荐 Magpie 网关（原生全协议、零存 Key）；也可启用/停用直连供应商，或一键添加 OpenRouter（云端聚合）、LiteLLM Proxy（自托管中转）、局域网 OpenDecider 及自定义 Decisions / System One 网关。",
       presetTitle: "选择预设模板或自定义添加",
       closeBtn: "收起",
+      expandBtn: "展开",
       catCloudAgg: "云端聚合",
       catSelfHosted: "自托管网关",
       catLanNode: "局域网节点",
@@ -162,12 +171,20 @@
       modeHint_local_only: "Runs on-device local models only and locks data destination to on-device.",
       defaultBackendLabel: "Primary Backend (defaultBackend)",
       defaultModelLabel: "Default Model (defaultModel)",
+      probeModelsBtn: "Probe",
+      probingModels: "Probing…",
+      probeAutoOpt: "auto (auto-pick latest live decision model)",
+      probeCustomOpt: "Custom model ID (type below)…",
+      probeImgTag: "images",
+      probeFoundFmt: (n) => `Probed ${n} live model(s) — pick from the dropdown above`,
+      probeNone: "No live models detected yet; check gateway/keys or type manually",
       fallbackBackendLabel: "Fallback Local Backend",
       maxDestLabel: "Max Data Destination",
       destDevice: "On-device",
       destLan: "Private LAN",
       destCloud: "Cloud OK",
       fallbackUnconfText: "Also fall back to local model when cloud key/model is not configured yet",
+      advancedSettingsTitle: "Advanced: Timeouts, Circuit Breaker & Gateway Override",
       timeoutLabel: "Single Timeout (ms)",
       primaryTimeoutLabel: "Primary Timeout (ms)",
       fallbackTimeoutLabel: "Fallback Timeout (ms)",
@@ -180,6 +197,7 @@
         "Magpie Gateway is recommended as primary (native full protocol, zero stored keys). Enable direct vendors or add OpenRouter (cloud aggregator), LiteLLM Proxy (self-hosted), LAN OpenDecider, or any custom Decisions / System One gateway.",
       presetTitle: "Pick a Preset Template or Add Custom",
       closeBtn: "Close",
+      expandBtn: "Expand",
       catCloudAgg: "Cloud Aggregator",
       catSelfHosted: "Self-Hosted Gateway",
       catLanNode: "LAN Node",
@@ -286,9 +304,26 @@
     },
   };
 
-  let lang = /^zh/i.test(navigator.language || "zh") ? "zh" : "en";
+  const urlParams = new URLSearchParams(location.search);
+  const reqTheme = urlParams.get("theme");
+  if (reqTheme === "dark" || reqTheme === "light") {
+    document.documentElement.dataset.theme = reqTheme;
+  }
+  if (urlParams.get("embed") === "1") {
+    document.documentElement.dataset.embed = "1";
+    const actions = $("topActions");
+    const embedSlot = $("embedActions");
+    if (actions && embedSlot) {
+      while (actions.firstChild) embedSlot.append(actions.firstChild);
+    }
+  }
+  const reqLang = urlParams.get("lang");
+  let lang = reqLang
+    ? (/^zh/i.test(reqLang) ? "zh" : "en")
+    : (/^zh/i.test(navigator.language || "zh") ? "zh" : "en");
   let boot = null;
   let liveStatus = null;
+  let probedModels = [];
   let envData = null;
   let draftConfig = null;
   let activeClient = "claude-desktop";
@@ -305,12 +340,13 @@
   }
 
   async function api(path, opts = {}) {
+    const url = path.startsWith("/") ? `.${path}` : path;
     const headers = { ...(opts.headers || {}) };
     if (opts.method && opts.method !== "GET") {
       headers["X-CSRF-Token"] = boot?.csrfToken || "";
       if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     }
-    const res = await fetch(path, {
+    const res = await fetch(url, {
       ...opts,
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -623,6 +659,7 @@
     });
 
     renderBackendSelects();
+    renderProbedModels();
 
     $("defaultModelInput").value = draftConfig.defaultModel || "";
     $("fallbackUnconfCheck").checked = Boolean(draftConfig.fallbackOnNotConfigured);
@@ -641,8 +678,9 @@
     const entries = Object.entries(draftConfig.backends || {});
     $("backendsEditor").replaceChildren(
       ...entries.map(([id, b]) => {
+        const isEnabled = b.enabled !== false;
         const card = document.createElement("div");
-        card.className = "editor-item";
+        card.className = "editor-item" + (isEnabled ? "" : " collapsed");
 
         const head = document.createElement("div");
         head.className = "editor-item-head";
@@ -651,11 +689,7 @@
         left.style.marginTop = "0";
         const cb = document.createElement("input");
         cb.type = "checkbox";
-        cb.checked = b.enabled !== false;
-        cb.addEventListener("change", () => {
-          b.enabled = cb.checked;
-          renderBackendSelects();
-        });
+        cb.checked = isEnabled;
         const nameSpan = document.createElement("strong");
         nameSpan.textContent = id;
         const typeTag = document.createElement("span");
@@ -675,6 +709,36 @@
         }
         head.append(left);
 
+        const right = document.createElement("div");
+        right.className = "editor-item-actions";
+
+        const body = document.createElement("div");
+        body.className = "editor-body";
+        body.hidden = !isEnabled;
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "btn small ghost";
+        const syncFoldUi = () => {
+          const open = !body.hidden;
+          card.classList.toggle("collapsed", !open);
+          toggleBtn.textContent = open ? t("closeBtn") : t("expandBtn");
+        };
+        syncFoldUi();
+        toggleBtn.addEventListener("click", () => {
+          body.hidden = !body.hidden;
+          syncFoldUi();
+        });
+        right.append(toggleBtn);
+
+        cb.addEventListener("change", () => {
+          b.enabled = cb.checked;
+          body.hidden = !cb.checked;
+          syncFoldUi();
+          renderBackendSelects();
+          renderProbedModels();
+        });
+
         if (!BUILTIN.has(id)) {
           const del = document.createElement("button");
           del.type = "button";
@@ -684,8 +748,9 @@
             delete draftConfig.backends[id];
             renderRouting();
           });
-          head.append(del);
+          right.append(del);
         }
+        head.append(right);
         card.append(head);
 
         const grid = document.createElement("div");
@@ -723,14 +788,15 @@
               try { b.headers = JSON.parse(v); } catch {}
             }),
           );
-          card.append(grid, grid2);
+          body.append(grid, grid2);
         } else {
           grid.append(
             mkInput(t("fieldDefaultModel"), b.defaultModel, "google/gemini-decision-1", (v) => { b.defaultModel = v; }),
             mkInput(t("fieldGatewayUrl"), b.gatewayUrl, t("fieldGatewayUrlPh"), (v) => { b.gatewayUrl = v || undefined; }),
           );
-          card.append(grid);
+          body.append(grid);
         }
+        card.append(body);
         return card;
       }),
     );
@@ -895,11 +961,118 @@
     $("clientSnippet").textContent = snippets[activeClient] || "";
   }
 
+  function syncProbedFromStatus(st) {
+    const out = [];
+    const seen = new Set();
+    for (const b of st?.backends || []) {
+      for (const m of b.available_models || []) {
+        const key = `${b.id}::${m}`;
+        if (!m || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          backend: b.id,
+          type: b.type,
+          model: m,
+          ready: Boolean(b.ready),
+          images: Boolean(b.capabilities?.images),
+          data_destination: b.data_destination || "third-party",
+        });
+      }
+    }
+    probedModels = out;
+  }
+
+  function renderProbedModels() {
+    const sel = $("probedModelSelect");
+    const hint = $("probeModelsHint");
+    if (!sel || !draftConfig) return;
+    const nodes = [];
+
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "auto";
+    autoOpt.textContent = t("probeAutoOpt");
+    nodes.push(autoOpt);
+
+    const byBackend = new Map();
+    for (const item of probedModels) {
+      if (!byBackend.has(item.backend)) byBackend.set(item.backend, []);
+      byBackend.get(item.backend).push(item);
+    }
+
+    const curModel = (draftConfig.defaultModel || "").trim();
+    const curBackend = draftConfig.defaultBackend || "";
+    let matchedValue = curModel === "auto" ? "auto" : "";
+
+    for (const [backendId, items] of byBackend.entries()) {
+      const og = document.createElement("optgroup");
+      og.label = backendId;
+      for (const item of items) {
+        const o = document.createElement("option");
+        const encoded = `${item.backend}::${item.model}`;
+        o.value = encoded;
+        const imgSuffix = item.images ? ` · ${t("probeImgTag")}` : "";
+        o.textContent = `${item.model}${imgSuffix}`;
+        if (!matchedValue && item.model === curModel && (!curBackend || item.backend === curBackend)) {
+          matchedValue = encoded;
+        }
+        og.append(o);
+      }
+      nodes.push(og);
+    }
+
+    const customOpt = document.createElement("option");
+    customOpt.value = "__custom__";
+    customOpt.textContent = t("probeCustomOpt");
+    nodes.push(customOpt);
+
+    sel.replaceChildren(...nodes);
+    const chosen = matchedValue || "__custom__";
+    sel.value = chosen;
+    const customInput = $("defaultModelInput");
+    if (customInput) customInput.hidden = chosen !== "__custom__";
+
+    if (hint) {
+      hint.textContent = probedModels.length > 0
+        ? I18N[lang].probeFoundFmt(probedModels.length)
+        : t("probeNone");
+    }
+  }
+
+  async function probeModelsNow(showFeedback = true) {
+    const btn = $("probeModelsBtn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = t("probingModels");
+    }
+    try {
+      const res = await api("/api/models");
+      probedModels = Array.isArray(res.models) ? res.models : [];
+      if (Array.isArray(res.backends) && liveStatus) {
+        liveStatus.backends = res.backends;
+        renderOverview();
+        renderBackendSelects();
+      }
+      renderProbedModels();
+      if (showFeedback) {
+        showToast(probedModels.length > 0 ? I18N[lang].probeFoundFmt(probedModels.length) : t("probeNone"));
+      }
+    } catch (err) {
+      if (showFeedback) showToast(err.message, true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t("probeModelsBtn");
+      }
+    }
+  }
+
   async function refreshStatus() {
     try {
       liveStatus = await api("/api/status");
+      syncProbedFromStatus(liveStatus);
       renderOverview();
       renderBackendSelects();
+      renderProbedModels();
     } catch (err) {
       showToast(err.message, true);
     }
@@ -914,8 +1087,20 @@
     }
   }
 
+  function selectTab(target) {
+    if (!target) return;
+    $("navTabs").querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.tab === target));
+    });
+    document.querySelectorAll(".panel").forEach((p) => {
+      p.hidden = p.dataset.panel !== target;
+    });
+  }
+
   async function init() {
     try {
+      const initialTab = urlParams.get("tab");
+      if (initialTab) selectTab(initialTab);
       boot = await api("/api/bootstrap");
       $("verTag").textContent = `v${boot.version}`;
       draftConfig = structuredClone(boot.config);
@@ -931,13 +1116,7 @@
   $("navTabs").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-tab]");
     if (!btn) return;
-    const target = btn.dataset.tab;
-    $("navTabs").querySelectorAll("button").forEach((b) => {
-      b.setAttribute("aria-selected", String(b.dataset.tab === target));
-    });
-    document.querySelectorAll(".panel").forEach((p) => {
-      p.hidden = p.dataset.panel !== target;
-    });
+    selectTab(btn.dataset.tab);
   });
 
   $("langBtn").addEventListener("click", () => {
@@ -962,8 +1141,44 @@
     renderRouting();
   });
 
-  $("defaultBackendSelect").addEventListener("change", (e) => { draftConfig.defaultBackend = e.target.value; });
-  $("defaultModelInput").addEventListener("input", (e) => { draftConfig.defaultModel = e.target.value; });
+  $("defaultBackendSelect").addEventListener("change", (e) => {
+    draftConfig.defaultBackend = e.target.value;
+    renderProbedModels();
+  });
+  $("defaultModelInput").addEventListener("input", (e) => {
+    draftConfig.defaultModel = e.target.value;
+    renderProbedModels();
+  });
+  $("probeModelsBtn").addEventListener("click", () => probeModelsNow(true));
+  $("probedModelSelect").addEventListener("change", (e) => {
+    const val = e.target.value;
+    const customInput = $("defaultModelInput");
+    if (!draftConfig || val === "__custom__") {
+      if (customInput) {
+        customInput.hidden = false;
+        customInput.focus();
+      }
+      return;
+    }
+    if (customInput) customInput.hidden = true;
+    if (val === "auto") {
+      draftConfig.defaultModel = "auto";
+      if (customInput) customInput.value = "auto";
+      return;
+    }
+    const sep = val.indexOf("::");
+    if (sep > 0) {
+      const bId = val.slice(0, sep);
+      const mId = val.slice(sep + 2);
+      draftConfig.defaultModel = mId;
+      if (customInput) customInput.value = mId;
+      if (draftConfig.backends?.[bId] && draftConfig.defaultBackend !== bId) {
+        draftConfig.defaultBackend = bId;
+        renderBackendSelects();
+        renderProbedModels();
+      }
+    }
+  });
   $("fallbackBackendSelect").addEventListener("change", (e) => { draftConfig.fallbackBackend = e.target.value; });
   $("fallbackUnconfCheck").addEventListener("change", (e) => { draftConfig.fallbackOnNotConfigured = e.target.checked; });
   $("timeoutMsInput").addEventListener("input", (e) => { draftConfig.timeoutMs = Number(e.target.value); });
