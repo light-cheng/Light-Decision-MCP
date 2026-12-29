@@ -58,6 +58,8 @@ function unwrapSingleAnswer(result, questionKey) {
  *   env?: Record<string, string | undefined>,
  *   fetchImpl?: typeof fetch,
  *   now?: () => number,
+ *   pageServicePort?: number,
+ *   probeAdminUi?: boolean,
  * }} [opts]
  */
 export function createTools(opts = {}) {
@@ -98,6 +100,8 @@ export function createTools(opts = {}) {
       now: opts.now,
       secretResolver,
       circuit: sharedCircuit,
+      pageServicePort: opts.pageServicePort,
+      probeAdminUi: opts.probeAdminUi,
     });
 
   let currentRouter = buildRouter(currentConfig);

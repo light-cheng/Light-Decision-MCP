@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createAdminServer } from "../src/admin/server.mjs";
+import { createTools } from "../src/core/tools.mjs";
 
 async function startMockLocal() {
   const srv = http.createServer(async (req, res) => {
@@ -84,6 +85,10 @@ describe("standalone local Web Admin UI (light-decision-mcp ui)", () => {
     assert.ok(html.includes('data-client="cc-switch"'));
     assert.ok(html.includes('id="probeModelsBtn"'));
     assert.ok(html.includes('id="probedModelSelect"'));
+    assert.ok(html.includes('id="adminUrlPill"'));
+    assert.ok(html.includes('id="adminUrlText"'));
+    assert.ok(html.includes('id="copyAdminUrlBtn"'));
+    assert.ok(html.includes('id="openAdminUrlLink"'));
 
     for (const asset of ["/style.css", "/app.js", "/icon.png"]) {
       const r = await fetch(`${baseUrl}${asset}`);
@@ -206,5 +211,19 @@ describe("standalone local Web Admin UI (light-decision-mcp ui)", () => {
     assert.ok(Array.isArray(modelsJson.models));
     assert.ok(modelsJson.models.some((m) => m.backend === "local-opendecider" && m.model === "local-test-mlx"));
     assert.ok(typeof modelsJson.probed_at === "string");
+
+    // 6. status() discovers the live running Admin UI URL
+    const adminPort = adminSrv.address().port;
+    const { tools } = createTools({
+      configPath,
+      secretsPath,
+      env: { OPENDECIDER_URL: localSrv.url },
+      pageServicePort: adminPort,
+      probeAdminUi: true,
+    });
+    const st = await tools.status.execute({});
+    assert.equal(st.admin_ui.running, true);
+    assert.equal(st.admin_ui.url, baseUrl);
+    assert.equal(st.admin_ui.magpie_page_url, baseUrl);
   });
 });

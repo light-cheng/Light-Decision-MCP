@@ -13,7 +13,7 @@ import { createTools } from "../src/core/tools.mjs";
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
 
 const SERVER_INSTRUCTIONS =
-  "Light Decision MCP evaluates typed bounded questions (noul/yes-no, choice, score) with calibrated probabilities across multiple cloud and local System One decision backends (Magpie gateway, local OpenDecider, TypeSafe Jev, Perplexity, Google & OpenAI), supporting api_only, local_only, and api_with_local_fallback routing.";
+  "Light Decision MCP evaluates typed bounded questions (noul/yes-no, choice, score) with calibrated probabilities across multiple cloud and local System One decision backends (Magpie gateway, local OpenDecider, TypeSafe Jev, Perplexity, Google & OpenAI), supporting api_only, local_only, and api_with_local_fallback routing. Call `status` to inspect live backends and retrieve the local Admin UI URL (standalone: run `light-decision-mcp ui` at http://127.0.0.1:4395; Magpie sidebar page 'Light Decision' at http://127.0.0.1:4396 requires installing via `magpie plugin add --yes github:light-cheng/Light-Decision-MCP`).";
 
 /**
  * Create a JSON-RPC MCP message handler around the shared tool registry.

@@ -75,6 +75,19 @@ function restoreAnswerKeys(normalized, wireToOriginal) {
   return { ...normalized, answers };
 }
 
+async function probeAdminUiUrl(url) {
+  try {
+    const res = await fetch(`${url}/api/bootstrap`, {
+      signal: AbortSignal.timeout(400),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data && typeof data.csrfToken === "string" && data.csrfToken.length > 0);
+  } catch {
+    return false;
+  }
+}
+
 function instantiateBackend(cfg, runtime) {
   switch (cfg.type) {
     case "magpie":
@@ -102,7 +115,7 @@ function instantiateBackend(cfg, runtime) {
 export class DecisionRouter {
   /**
    * @param {ReturnType<import("../config/load.mjs").loadConfig>} config
-   * @param {{ fetchImpl?: typeof fetch, env?: Record<string, string | undefined>, magpieDir?: string, now?: () => number, secretResolver?: any, circuit?: CircuitBreakerRegistry }} [runtime]
+   * @param {{ fetchImpl?: typeof fetch, env?: Record<string, string | undefined>, magpieDir?: string, now?: () => number, secretResolver?: any, circuit?: CircuitBreakerRegistry, pageServicePort?: number, probeAdminUi?: boolean }} [runtime]
    */
   constructor(config, runtime = {}) {
     this.config = config;
@@ -581,6 +594,24 @@ export class DecisionRouter {
       return true;
     });
 
+    const rawPagePort = Number(
+      this.runtime.pageServicePort ?? this.runtime.env?.LIGHT_DECISION_PAGE_PORT,
+    );
+    const pagePort =
+      Number.isInteger(rawPagePort) && rawPagePort > 0 && rawPagePort <= 65535 ? rawPagePort : 4396;
+    const magpiePageUrl = `http://127.0.0.1:${pagePort}`;
+    const standaloneUrl = "http://127.0.0.1:4395";
+    const isMagpiePlugin = Boolean(this.runtime.magpieDir);
+
+    let activeUrl = null;
+    if (!this.runtime.fetchImpl || this.runtime.probeAdminUi === true) {
+      const [magpieAlive, standaloneAlive] = await Promise.all([
+        probeAdminUiUrl(magpiePageUrl),
+        probeAdminUiUrl(standaloneUrl),
+      ]);
+      activeUrl = magpieAlive ? magpiePageUrl : standaloneAlive ? standaloneUrl : null;
+    }
+
     const out = {
       version: PACKAGE_VERSION,
       routing_mode: this.config.routingMode,
@@ -590,6 +621,20 @@ export class DecisionRouter {
       max_data_destination: this.config.maxDataDestination,
       fallback_on_not_configured: this.config.fallbackOnNotConfigured,
       config_path: this.config.configPath,
+      admin_ui: {
+        url: activeUrl,
+        running: Boolean(activeUrl),
+        magpie_page_url: magpiePageUrl,
+        magpie_sidebar: "Magpie -> Plugins -> Light Decision (Light Decision 决策配置)",
+        standalone_url: standaloneUrl,
+        standalone_command: "light-decision-mcp ui",
+        magpie_install_command: "magpie plugin add --yes github:light-cheng/Light-Decision-MCP",
+        hint: activeUrl
+          ? `Open ${activeUrl} in a browser, or use Magpie sidebar -> Light Decision.`
+          : isMagpiePlugin
+            ? `Open Magpie sidebar -> Light Decision (service at ${magpiePageUrl}), or run 'light-decision-mcp ui' (${standaloneUrl}).`
+            : `Not running as a Magpie plugin (sidebar page requires 'magpie plugin add --yes github:light-cheng/Light-Decision-MCP'). Run 'light-decision-mcp ui' to open the local admin console at ${standaloneUrl}.`,
+      },
       backends: filtered,
       limits: {
         questions: this.config.limits.questions,

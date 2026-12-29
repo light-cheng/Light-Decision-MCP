@@ -145,6 +145,9 @@
       snippetsTitle: "独立 MCP 客户端接入配置（零 Magpie 依赖）",
       copy: "复制",
       copied: "已复制",
+      copyUrl: "复制地址",
+      openInBrowser: "浏览器打开",
+      copiedUrl: "已复制管理页地址",
       savedConfig: "已保存到 config.json，运行中的 MCP/插件将在下个请求自动热加载。",
       savedKey: "密钥已安全保存（下个请求自动生效）。",
       removedKey: "已删除密钥。",
@@ -295,6 +298,9 @@
       snippetsTitle: "Standalone MCP Client Config (Zero Magpie Required)",
       copy: "Copy",
       copied: "Copied",
+      copyUrl: "Copy URL",
+      openInBrowser: "Open",
+      copiedUrl: "Copied Admin UI URL",
       savedConfig: "Saved config.json. Running MCP / Magpie plugin will hot-reload on next call.",
       savedKey: "Secret stored securely (active on next call).",
       removedKey: "Secret removed.",
@@ -309,12 +315,23 @@
   if (reqTheme === "dark" || reqTheme === "light") {
     document.documentElement.dataset.theme = reqTheme;
   }
+  const adminPageUrl =
+    location.origin && location.origin !== "null"
+      ? `${location.origin}/`
+      : "http://127.0.0.1:4395/";
+  const adminUrlText = $("adminUrlText");
+  if (adminUrlText) adminUrlText.textContent = adminPageUrl;
+  const openAdminUrlLink = $("openAdminUrlLink");
   if (urlParams.get("embed") === "1") {
     document.documentElement.dataset.embed = "1";
     const actions = $("topActions");
     const embedSlot = $("embedActions");
     if (actions && embedSlot) {
       while (actions.firstChild) embedSlot.append(actions.firstChild);
+    }
+    if (openAdminUrlLink) {
+      openAdminUrlLink.href = adminPageUrl;
+      openAdminUrlLink.hidden = false;
     }
   }
   const reqLang = urlParams.get("lang");
@@ -956,7 +973,10 @@
           null,
           2,
         ),
-      magpie: `# ${lang === "zh" ? "推荐：自动注册 6 个工具 + 可视化配置页，零存 Key" : "Recommended: registers 6 tools + visual page, zero stored keys"}\nmagpie plugin add "${repo}"\n# Optional stdio entry for claude-desktop:\nmagpie library mcp add light-decision-mcp node "${stdio}" agents=claude-desktop`,
+      magpie:
+        lang === "zh"
+          ? `# 推荐：安装为 Magpie 插件（自动注册 6 个工具 + 左侧栏「Light Decision 决策配置」管理页，服务地址 127.0.0.1:4396，零存 Key）：\nmagpie plugin add --yes github:light-cheng/Light-Decision-MCP\n# 或从本地目录安装：\nmagpie plugin add --yes "${repo}"\n# 注意：仅执行 library mcp add 只会添加 stdio 工具，不会安装左侧管理页：\nmagpie library mcp add light-decision-mcp node "${stdio}" agents=claude-desktop`
+          : `# Recommended: install as a Magpie plugin (registers 6 tools + left-sidebar "Light Decision" page on 127.0.0.1:4396, zero stored keys):\nmagpie plugin add --yes github:light-cheng/Light-Decision-MCP\n# Or install from a local checkout:\nmagpie plugin add --yes "${repo}"\n# Note: library mcp add registers stdio tools only and does NOT install the sidebar page:\nmagpie library mcp add light-decision-mcp node "${stdio}" agents=claude-desktop`,
     };
     $("clientSnippet").textContent = snippets[activeClient] || "";
   }
@@ -1125,6 +1145,14 @@
   });
 
   $("refreshBtn").addEventListener("click", () => refreshStatus());
+  $("copyAdminUrlBtn")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(adminPageUrl);
+      showToast(`${t("copiedUrl")}: ${adminPageUrl}`);
+    } catch {
+      showToast(adminPageUrl);
+    }
+  });
   $("reprobeHwBtn").addEventListener("click", () => loadEnvironment());
 
   $("modeSeg").addEventListener("click", (e) => {

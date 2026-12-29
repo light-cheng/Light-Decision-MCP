@@ -62,6 +62,14 @@ describe("Magpie plugin host contract", () => {
       assert.equal(typeof def.execute, "function");
     }
     assert.equal(logs.length, 1);
+
+    const status = await hooks.tool.status.execute({});
+    assert.ok(status.admin_ui && typeof status.admin_ui === "object");
+    assert.equal(status.admin_ui.magpie_page_url, "http://127.0.0.1:4396");
+    assert.equal(status.admin_ui.standalone_url, "http://127.0.0.1:4395");
+    assert.equal(status.admin_ui.standalone_command, "light-decision-mcp ui");
+    assert.ok(status.admin_ui.magpie_install_command.includes("--yes"));
+    assert.ok(typeof status.admin_ui.magpie_sidebar === "string" && status.admin_ui.magpie_sidebar.includes("Light Decision"));
   });
 });
 
@@ -80,6 +88,8 @@ describe("stdio MCP JSON-RPC 2.0 protocol", () => {
     });
     assert.equal(init.result.serverInfo.name, "light-decision-mcp");
     assert.equal(init.result.protocolVersion, "2025-03-26");
+    assert.ok(init.result.instructions.includes("light-decision-mcp ui"));
+    assert.ok(init.result.instructions.includes("status"));
 
     assert.equal(
       await handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }),

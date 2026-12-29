@@ -151,6 +151,14 @@ export async function runDoctor(opts = {}) {
     .map((k) => `${k}=${secretResolver.sourceOf(k) || "unset"}`)
     .join(", ");
   console.log(`  Keys  : ${keyRows} (use 'light-decision-mcp key set <NAME>' for direct GUI providers)`);
+  const adminUi = statusReport.admin_ui;
+  if (adminUi?.url) {
+    console.log(`  Admin : ${adminUi.url} (running) | sidebar: ${adminUi.magpie_sidebar}`);
+  } else {
+    console.log(
+      `  Admin : ${adminUi?.standalone_command || "light-decision-mcp ui"} (${adminUi?.standalone_url || "http://127.0.0.1:4395"}) | Magpie sidebar: ${adminUi?.magpie_install_command || "magpie plugin add --yes github:light-cheng/Light-Decision-MCP"}`,
+    );
+  }
   console.log(`  Wizard: light-decision-mcp setup`);
 
   return { environment: envReport, status: statusReport, recommendations: rec };
@@ -367,9 +375,9 @@ export async function runSetup() {
     }
 
     printSection("6. Agent Registration Commands");
-    console.log("  Magpie Plugin (for all HTTP/Hub agents: agy, claude, codex, cursor, zed, pi, etc.):");
-    console.log(`    magpie plugin add ${REPO_ROOT}`);
-    console.log("  Optional stdio MCP (for claude-desktop or direct MCP clients):");
+    console.log("  Magpie Plugin (registers 6 tools + left-sidebar page on 127.0.0.1:4396 for HTTP/Hub agents):");
+    console.log(`    magpie plugin add --yes ${REPO_ROOT}`);
+    console.log("  Optional stdio MCP (tools only, NO Magpie sidebar page — for claude-desktop or direct MCP clients):");
     console.log(`    magpie library mcp add light-decision-mcp node ${path.join(REPO_ROOT, "bin", "stdio.mjs")} agents=claude-desktop`);
 
     printSection("7. Verification Check");

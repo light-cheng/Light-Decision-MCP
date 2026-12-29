@@ -18,21 +18,21 @@ const DAEMON_SCRIPT = path.join(__dirname, "admin", "daemon.mjs");
 const DEFAULT_PAGE_SERVICE_PORT = 4396;
 let pageServiceSpawned = false;
 
-function startEmbeddedPageService(magpieDir, options, log) {
-  if (pageServiceSpawned || !magpieDir) return;
-  if (options?.disablePageService === true || process.env.LIGHT_DECISION_NO_PAGE_SERVICE === "1") {
-    return;
-  }
+function resolvePageServicePort(options) {
   const rawPort = Number(options?.servicePort);
-  const port =
-    Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535
-      ? rawPort
-      : DEFAULT_PAGE_SERVICE_PORT;
+  return Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535
+    ? rawPort
+    : DEFAULT_PAGE_SERVICE_PORT;
+}
+
+function startEmbeddedPageService(magpieDir, port, log) {
+  if (pageServiceSpawned || !magpieDir) return;
 
   try {
     const child = spawn(process.execPath, [DAEMON_SCRIPT, String(port), magpieDir], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
       env: {
         ...process.env,
         LIGHT_DECISION_PAGE_PORT: String(port),
@@ -70,14 +70,23 @@ const plugin = {
       }
     };
 
+    const pageServicePort = resolvePageServicePort(options);
+    const pageServiceEnabled =
+      Boolean(magpieDir) &&
+      options?.disablePageService !== true &&
+      process.env.LIGHT_DECISION_NO_PAGE_SERVICE !== "1";
+
     const { tools } = createTools({
       pluginOptions: options && typeof options === "object" ? options : {},
       magpieDir,
       useLiveMagpieOptions: Boolean(magpieDir),
       hotReload: true,
+      pageServicePort: pageServiceEnabled ? pageServicePort : undefined,
     });
 
-    startEmbeddedPageService(magpieDir, options, log);
+    if (pageServiceEnabled) {
+      startEmbeddedPageService(magpieDir, pageServicePort, log);
+    }
     log("info", `[light-decision-mcp] registered ${Object.keys(tools).length} decision tools`);
 
     return { tool: tools };

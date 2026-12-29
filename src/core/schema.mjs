@@ -129,7 +129,7 @@ export const TOOL_DESCRIPTIONS = Object.freeze({
   decide_batch:
     "Evaluate the same typed questions across multiple independent states with bounded concurrency (up to 64 states and 512 total state x question items). Returns one ordered result entry per state.",
   status:
-    "Read-only health and capability check (never triggers billable inference). Reports active routing mode, configured & auto-discovered backends, live circuit-breaker states, available decision models, data destinations, multimodal support, limits, and setup hints.",
+    "Read-only health and capability check (never triggers billable inference). Reports active routing mode, configured & auto-discovered backends, live circuit-breaker states, available decision models, data destinations, multimodal support, limits, setup hints, and admin_ui (active local Admin UI URL, Magpie sidebar location, and CLI install/launch commands).",
 });
 
 export const TOOL_SCHEMAS = Object.freeze({

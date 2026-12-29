@@ -60,7 +60,7 @@ flowchart LR
 
 ### Magpie 内嵌插件设置页
 
-作为 Magpie 插件安装时与 6 个 MCP 工具自动一并注册，零守护进程，自动跟随 Magpie 亮/暗主题与中英文切换。
+作为 Magpie **插件**安装时与 6 个 MCP 工具自动一并注册，内置独立回环页面服务（默认 `http://127.0.0.1:4396`，带自动退出看门狗），可在 Magpie 左侧栏「**Light Decision 决策配置**」直接进行实时模型探测与完整配置管理，并跟随 Magpie 亮/暗主题与中英文切换。调用 `status` 工具也会返回 `admin_ui.url`。
 
 <details>
   <summary>展开查看：Magpie 内嵌可视化配置页截图</summary>
@@ -76,12 +76,14 @@ flowchart LR
 ### 1. 作为 Magpie 插件安装（推荐）
 
 ```bash
-# 从 GitHub 安装（发布后）
-magpie plugin add github:light-cheng/Light-Decision-MCP
+# 从 GitHub 安装（推荐；--yes 避免非交互环境下卡在本地页面服务安全确认）
+magpie plugin add --yes github:light-cheng/Light-Decision-MCP
 
 # 或从本地目录安装测试
-magpie plugin add /你的本地路径/Light-Decision-MCP
+magpie plugin add --yes /你的本地路径/Light-Decision-MCP
 ```
+
+> **提示（新电脑注意：插件 vs 资源库 MCP）：** 仅通过 **Magpie → 资源库 → MCP**（`magpie library mcp add`）挂载 stdio 只会注册工具，**不会**安装左侧栏「**Light Decision 决策配置**」管理页；而且插件生成的 MCP 条目默认带有 `local: true`，不会把插件同步到其他电脑。因此在每台需要左侧管理页（`http://127.0.0.1:4396`）的电脑上，请直接执行 `magpie plugin add --yes ...`。
 
 检查加载状态与工具：
 
@@ -148,7 +150,7 @@ magpie library mcp add light-decision-mcp node /你的本地路径/Light-Decisio
 ### 3. 独立 Web 后台、Magpie 内嵌页、密钥管理与本地向导
 
 - **独立本地 Web 管理后台（零 Magpie 依赖）**：运行 `node ./bin/cli.mjs ui`（或 `npm run ui`）即可打开仅绑定 `127.0.0.1:4395`（带 CSRF 防护、用完即关）的浏览器后台，支持后端与熔断器实时监控、增删自定义第三方网关、安全管理直连 Key（绝不回显明文）、在线试跑决策、查看硬件推荐与一键复制各客户端 MCP 配置；改动自动热加载进运行中的 stdio MCP 与 Magpie 插件。
-- **Magpie 内嵌可视化配置页**：安装插件后，直接在 Magpie 侧栏/页面中打开 **Light Decision 决策配置**，零守护进程、自动跟随 Magpie 主题切换常用路由与模型设置。
+- **Magpie 内嵌可视化配置页**：安装插件后，直接在 Magpie 左侧栏打开 **Light Decision 决策配置**（由自动拉起的本地回环服务 `http://127.0.0.1:4396` 提供，带自动退出看门狗），支持实时探测模型与完整路由配置；随时调用 `status` 工具可查看 `admin_ui.url`。
 - **直连供应商 Key 管理（如 Perplexity Decisions 或脱离 Magpie 单独使用）**：
 
 ```bash
@@ -246,7 +248,7 @@ node ./bin/cli.mjs setup
 | `yes_no` | 单题是/否（`noul`）判断快捷入口 | `state`、`question`，可选 `true_description`、`false_description`、路由参数与 `images` |
 | `score` | 单题有序量表打分（从低到高） | `state`、`question`、`levels`，可选路由参数与 `images` |
 | `decide_batch` | 同一组 `questions` 批量评估最多 64 条 `states`（总题数 ≤512，受控并发） | `states`、`questions`，可选路由参数 |
-| `status` | 只读健康检查：路由模式、各后端状态、熔断状态、可用模型与限额 | 可选筛选：`backend`、`data_destination`、`multimodal` |
+| `status` | 只读健康检查：路由模式、各后端状态、熔断状态、可用模型、限额及 `admin_ui`（当前活跃后台 URL、Magpie 左侧栏位置与启动/安装命令） | 可选筛选：`backend`、`data_destination`、`multimodal` |
 
 ### 统一返回格式
 

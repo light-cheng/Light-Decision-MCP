@@ -1,6 +1,6 @@
 {
   "name": "light-decision-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Multi-backend Decision MCP & Magpie plugin for System One models (Gemini Decision, Jev, Perplexity & local models) with hardware-aware setup wizard.",
   "type": "module",
   "main": "./src/magpie-plugin.mjs",
